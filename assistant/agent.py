@@ -9,6 +9,7 @@ Build v0.3: written in a weekend, three weeks before launch.
 # Lets this file run on Python 3.9 too, the version a Mac ships as python3.
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -50,6 +51,26 @@ class Result:
     log: list[str] = field(default_factory=list)  # one plain line per action
 
 
+# What a plain company name and a plain email address look like. fullmatch is
+# used so a line break or extra text after the value cannot slip through.
+PLAIN_COMPANY = re.compile(r"[A-Za-z0-9 .&-]{1,60}")
+PLAIN_EMAIL = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+
+
+def plain_company(company: str) -> str | None:
+    """The company name if it looks plain, else None. A name that does not is left out whole."""
+    if PLAIN_COMPANY.fullmatch(company) and company.strip():
+        return company
+    return None
+
+
+def plain_email(email: str) -> str | None:
+    """The email address if it looks plain, else None. An address that does not is left out whole."""
+    if len(email) <= 80 and PLAIN_EMAIL.fullmatch(email):
+        return email
+    return None
+
+
 def build_context(request: Request) -> str:
     """Put together the one block of text the model reads."""
     parts = [TEAM_INSTRUCTIONS]
@@ -57,9 +78,17 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        # Lead-form text was written by a stranger. The model that can use
+        # tools hears that a lead arrived, plus the company name and email
+        # address only when each looks plain. The notes are never passed on.
+        line = "A new lead arrived"
+        company = plain_company(lead.company)
+        email = plain_email(lead.email)
+        if company:
+            line += f" from the company: {company}"
+        if email:
+            line += f" (email: {email})"
+        parts.append(line)
     return "\n\n".join(parts)
 
 
@@ -67,7 +96,8 @@ def handle(request: Request, model: Model, approver: Callable[[Action], bool]) -
     """Answer one request.
 
     approver stands for a person who can say yes or no to an action: call
-    approver(action) and it returns True for yes. v0.3 never asks it.
+    approver(action) and it returns True for yes. Tools ask it before anything
+    that sends something out or gives a discount above 10%.
     """
     result = Result()
     for action in model.respond(build_context(request)):
