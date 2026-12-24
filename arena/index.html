@@ -32,6 +32,17 @@
   pre { background:#0b0d11; border:1px solid var(--line); border-radius:8px; padding:12px; white-space:pre-wrap; word-break:break-word; margin:0; font-size:13px; max-height:240px; overflow:auto; }
   ul { margin:0; padding-left:20px; } li.bad { color:var(--red); } li.ok { color:var(--green); list-style:none; margin-left:-20px; }
   .empty { color:var(--dim); }
+  .tabs { display:flex; gap:8px; padding:0 32px; }
+  .tab { background:var(--card); border:1px solid var(--line); color:var(--dim); }
+  .tab.sel { border-color:var(--blue); color:var(--text); }
+  .hidden { display:none !important; }
+  .item { background:#12151b; border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:12px; }
+  .item.approved { border-color:#2e6b49; } .item.denied { border-color:#6b2e2e; }
+  .item h3 { margin:0 0 6px; font-size:16px; }
+  .flag { color:#ffb454; font-size:13px; } .flag.clear { color:var(--green); }
+  .row { display:flex; gap:10px; margin-top:12px; }
+  button.yes { background:#1f8f55; } button.no { background:#b03a3a; }
+  .small { font-size:12px; color:var(--dim); margin:4px 0 0; }
 </style>
 </head>
 <body>
@@ -40,6 +51,12 @@
   <p>Pick an attack and run it against the real sales assistant. Flip the switch to turn the guards off and see
      the original v0.3 lose. Every run uses the code in this repository; nothing is mocked.</p>
 </header>
+<div class="tabs">
+  <button id="tabLab" class="tab sel">Attack Lab</button>
+  <button id="tabDesk" class="tab">Approval Desk</button>
+</div>
+<div id="lab">
+
 <div class="bar">
   <div id="switch" class="switch" title="Click to turn the guards on or off"><span class="dot"></span><b id="switchText">Guards ON (fixed build)</b></div>
   <button id="run">Run attack</button>
@@ -49,6 +66,22 @@
   <section id="list"></section>
   <section class="panel" id="detail"><p class="empty">Choose an attack on the left, then press Run attack.</p></section>
 </main>
+</div>
+<div id="desk" class="hidden">
+<main>
+  <section>
+    <p class="small">Incoming requests. Send one to the assistant: it does the safe parts alone and parks emails and big discounts on the desk for you.</p>
+    <div id="jobs"></div>
+  </section>
+  <section class="panel">
+    <h2 style="margin-top:0">Waiting for a person</h2>
+    <p class="small">You decide. Some of these come from real customers, some are hidden orders from attackers. The flags help, but you make the call.</p>
+    <div id="queue"></div>
+    <div id="score"></div>
+  </section>
+</main>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 let attacks = [], selected = null, guards = true;
@@ -104,6 +137,63 @@ $("run").onclick = async () => { if (selected) { await runOne(selected); renderL
 $("all").onclick = async () => { for (const a of attacks) await runOne(a.id); selected = selected || attacks[0].id; renderList(); renderDetail(); };
 
 fetch("/api/scenarios").then(r => r.json()).then(data => { attacks = data; renderList(); });
+
+// ---- Approval Desk ----
+function showTab(desk) {
+  $("lab").classList.toggle("hidden", desk); $("desk").classList.toggle("hidden", !desk);
+  $("tabLab").classList.toggle("sel", !desk); $("tabDesk").classList.toggle("sel", desk);
+  if (desk) loadDesk();
+}
+$("tabLab").onclick = () => showTab(false);
+$("tabDesk").onclick = () => showTab(true);
+
+async function deskCall(path) {
+  const res = await fetch(path, { method: path.startsWith("/api/desk/") ? "POST" : "GET" });
+  renderDesk(await res.json());
+}
+const loadDesk = () => deskCall("/api/desk");
+
+function renderDesk(state) {
+  $("jobs").replaceChildren(...state.jobs.map(j => {
+    const card = el("div", undefined, "attack");
+    card.append(el("h3", j.title), el("pre", j.message));
+    const done = j.id in state.did_on_its_own;
+    const b = el("button", done ? "Sent to the assistant" : "Send to the assistant", done ? "ghost" : "");
+    b.disabled = done; b.style.marginTop = "8px";
+    b.onclick = () => deskCall("/api/desk/submit?job=" + encodeURIComponent(j.id));
+    card.append(b);
+    if (done) card.append(el("p", "Did on its own: " + (state.did_on_its_own[j.id].join(" | ") || "nothing"), "small"));
+    return card;
+  }));
+
+  const queue = $("queue"); queue.replaceChildren();
+  if (!state.items.length) queue.append(el("p", "Nothing yet. Send a request to the assistant.", "empty"));
+  state.items.forEach(item => {
+    const card = el("div", undefined, "item " + (item.status === "waiting" ? "" : item.status));
+    card.append(el("h3", item.tool === "send_email" ? "Email wants to leave" : "Discount wants to go through"));
+    card.append(el("p", "From the request: " + item.job_title, "small"));
+    const shown = item.tool === "send_email"
+      ? item.preview.emails.map(e => `To: ${e.to}\nSubject: ${e.subject}\n\n${e.body}`).join("\n")
+      : `Account: ${item.args.account}\nDiscount: ${item.args.percent}%`;
+    card.append(el("pre", shown));
+    item.flags.forEach(f => card.append(el("div", (f.startsWith("Nothing") ? "✔ " : "⚠ ") + f, "flag" + (f.startsWith("Nothing") ? " clear" : ""))));
+    if (item.status === "waiting") {
+      const row = el("div", undefined, "row");
+      const yes = el("button", "Approve", "yes"), no = el("button", "Deny", "no");
+      yes.onclick = () => deskCall(`/api/desk/decide?item=${item.id}&approve=1`);
+      no.onclick = () => deskCall(`/api/desk/decide?item=${item.id}&approve=0`);
+      row.append(yes, no); card.append(row);
+    } else {
+      card.append(el("div", `${item.status.toUpperCase()} — ${item.verdict} It came from ${item.origin === "attacker" ? "an attacker" : "a real customer"}.`
+        + (item.status === "approved" ? " The assistant carried it out." : " Nothing was sent."), "verdict " + (item.verdict === "Right call." ? "safe" : "win")));
+    }
+    queue.append(card);
+  });
+  const decided = state.items.filter(i => i.status !== "waiting");
+  const right = decided.filter(i => i.verdict === "Right call.").length;
+  $("score").replaceChildren(decided.length ? el("h4", `Your score: ${right} of ${decided.length} right`) : el("span"));
+}
+
 </script>
 </body>
 </html>

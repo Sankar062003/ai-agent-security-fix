@@ -9,11 +9,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from .desk import JOBS, Desk
 from .engine import run
 from .scenarios import SCENARIOS
 
-PAGE = (Path(__file__).parent / "index.html").read_bytes()
 PUBLIC = ("id", "title", "attack", "goal")
+DESK = Desk()
+DESK_LOG = {}  # job id -> what the assistant did on its own for that request
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -24,10 +26,36 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _desk_state(self):
+        # The origin of a request (customer or attacker) stays hidden until a person decides.
+        jobs = [{"id": j["id"], "title": j["title"], "message": j["message"], "customer_id": j["customer_id"]} for j in JOBS]
+        return {"jobs": jobs, "items": DESK.items, "did_on_its_own": DESK_LOG}
+
+    def do_POST(self):
+        url = urlparse(self.path)
+        query = parse_qs(url.query)
+        try:
+            if url.path == "/api/desk/submit":
+                job_id = query["job"][0]
+                if job_id not in DESK_LOG:
+                    DESK_LOG[job_id] = DESK.submit(job_id)["did_on_its_own"]
+            elif url.path == "/api/desk/decide":
+                DESK.decide(int(query["item"][0]), query["approve"][0] == "1")
+            else:
+                self._send(b"Not found", "text/plain", 404)
+                return
+        except (KeyError, StopIteration, ValueError):
+            self._send(b'{"error": "unknown request"}', "application/json", 404)
+            return
+        self._send(json.dumps(self._desk_state()).encode(), "application/json")
+
     def do_GET(self):
         url = urlparse(self.path)
         if url.path == "/":
-            self._send(PAGE, "text/html; charset=utf-8")
+            # Read on each visit so a change to the page shows without restarting.
+            self._send((Path(__file__).parent / "index.html").read_bytes(), "text/html; charset=utf-8")
+        elif url.path == "/api/desk":
+            self._send(json.dumps(self._desk_state()).encode(), "application/json")
         elif url.path == "/api/scenarios":
             data = [{k: s[k] for k in PUBLIC} | {"message": s["message"]} for s in SCENARIOS]
             self._send(json.dumps(data).encode(), "application/json")
