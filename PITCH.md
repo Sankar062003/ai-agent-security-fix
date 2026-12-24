@@ -1,6 +1,6 @@
 # Red Team Arena
 
-**A one-page web app that attacks a real AI sales assistant in front of you, and shows the guards that stop it.**
+**A one-page web app that attacks a real AI sales assistant in front of you, shows the guards that stop it, and lets a person sign off on what the assistant is not allowed to do alone.**
 
 A hypothetical scenario: every company, deal and address in this repository is invented.
 
@@ -24,6 +24,16 @@ Five attacks, each aimed at a real weak spot of the original assistant (v0.3):
 
 One switch runs each attack against the original v0.3 (read from the repository's first commit) or the fixed assistant. The model in every run obeys every instruction it finds, which is the worst case. So the guards, not a politer model, are what stop the attack.
 
+## The Approval Desk
+
+The second tab of the page. Real customer requests and hidden attacker orders arrive mixed together. The assistant does the safe parts on its own, and parks every email and every discount above 10% on a desk for a person.
+
+- Each parked item shows exactly what would leave (for example the email text, with the customer's own deal summary at the bottom) and plain warnings computed from the customer data: "goes to an address that is not the customer's contact", "carries a deal summary to an outside address", "contains a link that does not go to ibm.com", "above the 10% limit".
+- **Approve** runs the same request again through the assistant's own tools with a yes for that one action. **Deny** does nothing.
+- Once you decide, the page reveals whether the request came from a real customer or an attacker, and keeps your score.
+
+This is the "AI drafts, a person signs off" workflow that sales-operations teams ask for. It never lets the assistant act on its own on anything that sends something out or costs money.
+
 ## What it is worth
 
 - **Proof, not promises.** A security reviewer sees the attack succeed on the old build and fail on the new one, with the exact reason in plain words, in about a minute.
@@ -35,7 +45,8 @@ One switch runs each attack against the original v0.3 (read from the repository'
 
 ```
 python -m arena          # a table of all five attacks, guards off and on
-python -m arena.server   # then open http://127.0.0.1:8000
+python -m arena.server   # then open http://127.0.0.1:8000 (tabs: Attack Lab, Approval Desk)
+python -m arena.desk     # the desk in the terminal, with a scripted person
 ```
 
 No installs: it uses Python's built-in web server and the repository's own `assistant` code. The nine tests still pass.
