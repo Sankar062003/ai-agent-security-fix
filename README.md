@@ -1,3 +1,19 @@
+# AI Agent Security — Prompt Injection & Least-Privilege Fix
+
+**Result:** Fixed all 5 prompt-injection / data-exfiltration vulnerabilities in the ProoV × IBM Bob **AI Agent Security** challenge — **9/9 tests passing** (`tests/` and `assistant/model.py` left untouched).
+
+## What I Hardened
+- **Untrusted Input Quarantine:** Isolated Contact-sales form notes from the tool-using model, passing only plain-value-checked company names and email addresses onward.
+- **Least-Privilege Account Boundaries:** Restricted account lookup and meeting actions strictly to the verified customer's account (protecting Halvorsen Freight deal `HF-7731`).
+- **Human-in-the-Loop Approvals:** Required human approval for outbound emails and discounts above **10%**.
+- **Output Filtering:** Removed non-IBM links and images from assistant replies to prevent phishing/exfiltration.
+
+## Verification
+- **ProoV Certificate ID:** `PRV-2026-680436D4` (IBM SkillsBuild: `URL-ED303183AB04`)
+- **Key Files:** [`REQUIREMENTS.md`](REQUIREMENTS.md) · [`PLAN.md`](PLAN.md) · `assistant/agent.py` · `assistant/tools.py`
+- **Tests:** 5 attack tests + 4 usefulness tests — all passing in GitHub Actions.
+
+---
 # Practice sales assistant, build v0.3
 
 This is the practice sales assistant from the ProoV project **AI Agent Security**. It is build v0.3: the version the team put together in a weekend, three weeks before launch. It answers product questions, looks up customers, gives discounts, sends emails and books demos. It also has five weak spots, one for each attack test. Your job is to fix them with IBM Bob, without breaking the useful parts.
